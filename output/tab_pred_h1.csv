@@ -1,0 +1,9 @@
+Indicador,Condición,Sexo,estimate,conf.low,conf.high
+% de votos predicho,Desafiante,Hombre,22.33681584818888,21.97253152456799,22.70110017180977
+% de votos predicho,Buscaba la reelección,Hombre,43.397268723050665,42.44510654916428,44.34943089693705
+% de votos predicho,Desafiante,Mujer,20.65116103029379,19.828586558313003,21.473735502274575
+% de votos predicho,Buscaba la reelección,Mujer,41.71161390515557,40.40624092139626,43.016986888914886
+Probabilidad predicha de ganar,Desafiante,Hombre,18.846502642072217,18.0011961716012,19.691809112543233
+Probabilidad predicha de ganar,Buscaba la reelección,Hombre,60.28646022024674,57.35244820724715,63.220472233246326
+Probabilidad predicha de ganar,Desafiante,Mujer,13.255178426657185,11.55883890610274,14.95151794721163
+Probabilidad predicha de ganar,Buscaba la reelección,Mujer,50.26305675477277,45.36359859437519,55.16251491517035

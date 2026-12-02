@@ -1,9 +1,9 @@
 # =============================================================
 # 03_descriptivos.R
-# Análisis descriptivo: tablas y gráficos sobre la presencia de
-# mujeres entre las candidaturas y las alcaldías (2004-2024).
+# Análisis descriptivo: la situación de candidatas y alcaldesas en
+# Chile, 2004-2024 (sección "El caso chileno" del artículo).
 # Usa la base creada por 02_construir_base.R
-# Resultados: tablas (.csv) y gráficos (.png) en la carpeta output/
+# Resultados: gráficos (fig_*.png) y tablas (tab_*.csv) en output/
 # =============================================================
 
 paquetes <- c("dplyr", "tidyr", "ggplot2", "readr", "scales")
@@ -18,183 +18,234 @@ library(scales)
 
 base <- read_csv("data/clean/base_alcaldes.csv", show_col_types = FALSE)
 dir.create("output", showWarnings = FALSE)
-
-# Estilo común para todos los gráficos
-tema <- theme_minimal(base_size = 12) +
-  theme(legend.position = "bottom", plot.title = element_text(face = "bold"),
-        panel.grid.minor = element_blank())
-colores_sexo <- c("Mujer" = "#B5338A", "Hombre" = "#3A6EA5")
+anios <- c(2004, 2008, 2012, 2016, 2021, 2024)
 
 # -------------------------------------------------------------
-# Tabla 1. Candidaturas y alcaldías por año
-# (representación descriptiva y oferta, H1)
+# Estilo común. Colores: morado para las mujeres (color asociado
+# al movimiento feminista en Chile) y gris para los hombres.
+# Sectores: derecha azul, izquierda rojo, centro amarillo e
+# independientes gris, como suele usarse en la prensa chilena.
 # -------------------------------------------------------------
-tabla1 <- base %>%
+col_sexo   <- c("Mujer" = "#7B2D8E", "Hombre" = "#8C96A3")
+col_sector <- c("Izquierda" = "#C62828", "Centro" = "#E0A100",
+                "Derecha" = "#1F4E9C", "Independiente" = "#7F7F7F")
+tema <- theme_minimal(base_size = 12, base_family = "sans") +
+  theme(legend.position = "bottom",
+        plot.title = element_text(face = "bold", size = 13),
+        panel.grid.minor = element_blank(),
+        plot.caption = element_text(color = "grey30", size = 9, hjust = 0))
+fuente <- "Fuente: elaboración propia con datos del Servel."
+guardar <- function(g, archivo, ancho = 8, alto = 5) {
+  ggsave(file.path("output", archivo), g, width = ancho, height = alto,
+         dpi = 300, bg = "white")
+}
+
+# =============================================================
+# Figura 1. Candidaturas y personas electas por elección, según sexo
+# (cuántas mujeres compiten y ganan, comparado con los hombres)
+# =============================================================
+f1_datos <- base %>%
+  group_by(anio, sexo) %>%
+  summarise(Candidaturas = n(), Electos = sum(gano), .groups = "drop") %>%
+  pivot_longer(c(Candidaturas, Electos), names_to = "tipo", values_to = "n") %>%
+  mutate(tipo = recode(tipo, "Candidaturas" = "Candidaturas",
+                       "Electos" = "Alcaldías ganadas"),
+         tipo = factor(tipo, levels = c("Candidaturas", "Alcaldías ganadas")),
+         anio = factor(anio))
+
+f1 <- ggplot(f1_datos, aes(anio, n, fill = sexo)) +
+  geom_col(position = position_dodge(0.8), width = 0.75) +
+  geom_text(aes(label = n), position = position_dodge(0.8), vjust = -0.4, size = 3) +
+  facet_wrap(~ tipo, scales = "free_y") +
+  scale_fill_manual(values = col_sexo) +
+  scale_y_continuous(expand = expansion(mult = c(0, 0.12))) +
+  labs(title = "Candidaturas y alcaldías ganadas por hombres y mujeres, 2004-2024",
+       x = NULL, y = "Número", fill = NULL, caption = fuente) +
+  tema
+guardar(f1, "fig1_candidaturas_electos_sexo.png", 9, 4.8)
+
+# =============================================================
+# Figura 2. Porcentaje de mujeres entre candidaturas y alcaldías,
+# con hitos que pueden explicar los cambios
+# =============================================================
+tab1 <- base %>%
   group_by(Año = anio) %>%
-  summarise(
-    `Candidaturas` = n(),
-    `Candidatas mujeres` = sum(mujer),
-    `% candidatas` = round(100 * mean(mujer), 1),
-    `Alcaldías` = sum(gano),
-    `Alcaldesas electas` = sum(gano * mujer),
-    `% alcaldesas` = round(100 * sum(gano * mujer) / sum(gano), 1)
-  )
-print(tabla1)
-write_csv(tabla1, "output/tabla1_candidaturas_alcaldias.csv")
+  summarise(Candidaturas = n(),
+            `Candidatas` = sum(mujer),
+            `% candidatas` = round(100 * mean(mujer), 1),
+            `Alcaldesas electas` = sum(gano * mujer),
+            `% alcaldesas` = round(100 * sum(gano * mujer) / sum(gano), 1),
+            `% de candidatas que ganó` = round(100 * sum(gano * mujer) / sum(mujer), 1),
+            `% de candidatos que ganó` = round(100 * sum(gano * (1 - mujer)) / sum(1 - mujer), 1))
+write_csv(tab1, "output/tab1_resumen_por_eleccion.csv")
 
-# -------------------------------------------------------------
-# Gráfico 1. % de mujeres entre candidaturas y entre electos
-# -------------------------------------------------------------
-g1_datos <- tabla1 %>%
+f2_datos <- tab1 %>%
   select(Año, `% candidatas`, `% alcaldesas`) %>%
-  pivot_longer(-Año, names_to = "Indicador", values_to = "Porcentaje") %>%
+  pivot_longer(-Año, names_to = "Indicador", values_to = "pct") %>%
   mutate(Indicador = recode(Indicador,
-                            "% candidatas" = "Candidaturas de mujeres",
-                            "% alcaldesas" = "Alcaldías ganadas por mujeres"))
-
-g1 <- ggplot(g1_datos, aes(Año, Porcentaje, color = Indicador)) +
-  geom_line(linewidth = 1) +
+                            "% candidatas" = "Mujeres entre las candidaturas",
+                            "% alcaldesas" = "Mujeres entre quienes ganaron"))
+hitos <- tibble(
+  x = c(2015, 2018, 2020, 2023),
+  y = c(34.5, 31.5, 34.5, 31.5),
+  texto = c("2015: ley de cuotas\n(parlamentarias)", "2018: mayo\nfeminista",
+            "2020: paridad en la Convención\ny límite a la reelección",
+            "2023: voto\nobligatorio")
+)
+f2 <- ggplot(f2_datos, aes(Año, pct, color = Indicador)) +
+  geom_vline(data = hitos, aes(xintercept = x), linetype = "dashed",
+             color = "grey65", linewidth = 0.4) +
+  geom_label(data = hitos, aes(x = x, y = y, label = texto), inherit.aes = FALSE,
+             size = 2.7, color = "grey30", lineheight = 0.9, fill = "white",
+             label.size = 0) +
+  geom_line(linewidth = 1.1) +
   geom_point(size = 2.5) +
-  geom_text(aes(label = paste0(Porcentaje, "%")), vjust = -1, size = 3.3,
-            show.legend = FALSE) +
-  scale_x_continuous(breaks = c(2004, 2008, 2012, 2016, 2021, 2024)) +
-  scale_y_continuous(limits = c(0, 30), labels = function(x) paste0(x, "%")) +
-  scale_color_manual(values = c("#B5338A", "#E8A33D")) +
-  labs(title = "Mujeres entre candidaturas y alcaldías, 2004-2024",
-       x = NULL, y = NULL, color = NULL,
-       caption = "Fuente: elaboración propia con datos del Servel.") +
+  geom_text(aes(label = paste0(format(pct, decimal.mark = ","), "%")),
+            vjust = -1, size = 3.1, show.legend = FALSE) +
+  scale_x_continuous(breaks = anios) +
+  scale_y_continuous(limits = c(0, 37), breaks = seq(0, 30, 10), labels = function(x) paste0(x, "%")) +
+  scale_color_manual(values = c("#B88AC4", "#7B2D8E")) +
+  labs(title = "Mujeres entre las candidaturas y entre quienes ganaron, 2004-2024",
+       x = NULL, y = NULL, color = NULL, caption = fuente) +
   tema
-ggsave("output/grafico1_mujeres_candidaturas_alcaldias.png", g1,
-       width = 8, height = 5, dpi = 300, bg = "white")
+guardar(f2, "fig2_porcentaje_mujeres_hitos.png", 9, 5.2)
 
-# -------------------------------------------------------------
-# Tabla 2 y Gráfico 2. Oferta de candidatas por pacto y sector (H1)
-# -------------------------------------------------------------
-tabla2 <- base %>%
-  group_by(Sector = sector) %>%
-  summarise(Candidaturas = n(),
-            `% candidatas` = round(100 * mean(mujer), 1)) %>%
-  bind_rows(
-    base %>% group_by(Sector = pacto) %>%
-      summarise(Candidaturas = n(), `% candidatas` = round(100 * mean(mujer), 1))
-  )
-print(tabla2)
-write_csv(tabla2, "output/tabla2_candidatas_sector_pacto.csv")
+# =============================================================
+# Figura 3. Tasa de éxito: de quienes compiten, ¿qué porcentaje gana?
+# =============================================================
+f3_datos <- base %>%
+  mutate(Condición = case_when(is.na(incumbente) ~ NA_character_,
+                               incumbente == 1 ~ "Buscaba la reelección",
+                               TRUE ~ "Desafiante (no era alcalde/sa)")) %>%
+  filter(!is.na(Condición)) %>%
+  group_by(Condición, sexo) %>%
+  summarise(n = n(), exito = 100 * mean(gano), .groups = "drop")
+write_csv(f3_datos, "output/tab2_exito_sexo_condicion.csv")
 
-g2_datos <- base %>%
-  filter(sector != "Otro") %>%   # categoría muy pequeña
-  group_by(anio, sector) %>%
-  summarise(pct = 100 * mean(mujer), .groups = "drop")
-
-g2 <- ggplot(g2_datos, aes(anio, pct, color = sector)) +
-  geom_line(linewidth = 1) +
-  geom_point(size = 2) +
-  scale_x_continuous(breaks = c(2004, 2008, 2012, 2016, 2021, 2024)) +
-  scale_y_continuous(labels = function(x) paste0(x, "%")) +
-  labs(title = "Porcentaje de candidaturas de mujeres según sector político",
-       x = NULL, y = NULL, color = NULL,
-       caption = "Fuente: elaboración propia con datos del Servel.") +
-  tema
-ggsave("output/grafico2_candidatas_por_sector.png", g2,
-       width = 8, height = 5, dpi = 300, bg = "white")
-
-# -------------------------------------------------------------
-# Tabla 3 y Gráfico 3. Éxito electoral según sexo e incumbencia (H2)
-# Se excluye 2004 porque no se puede saber quién era incumbente
-# -------------------------------------------------------------
-tabla3 <- base %>%
-  filter(anio > 2004) %>%
-  mutate(Condición = ifelse(incumbente == 1, "Incumbente", "No incumbente")) %>%
-  group_by(Condición, Sexo = sexo) %>%
-  summarise(Candidaturas = n(),
-            `% que ganó` = round(100 * mean(gano), 1),
-            `% votos (promedio)` = round(mean(pct_votos), 1),
-            .groups = "drop")
-print(tabla3)
-write_csv(tabla3, "output/tabla3_exito_sexo_incumbencia.csv")
-
-g3 <- ggplot(tabla3, aes(Condición, `% que ganó`, fill = Sexo)) +
+f3 <- ggplot(f3_datos, aes(Condición, exito, fill = sexo)) +
   geom_col(position = position_dodge(0.8), width = 0.7) +
-  geom_text(aes(label = paste0(`% que ganó`, "%")),
-            position = position_dodge(0.8), vjust = -0.5, size = 3.5) +
-  scale_fill_manual(values = colores_sexo) +
-  scale_y_continuous(limits = c(0, 80), labels = function(x) paste0(x, "%")) +
-  labs(title = "Porcentaje de candidaturas que ganaron, según sexo e incumbencia",
+  geom_text(aes(label = paste0(format(round(exito, 1), decimal.mark = ","), "%\n(n = ",
+                               format(n, big.mark = ".", decimal.mark = ","), ")")),
+            position = position_dodge(0.8), vjust = -0.25, size = 3, lineheight = 0.9) +
+  scale_fill_manual(values = col_sexo) +
+  scale_y_continuous(limits = c(0, 85), labels = function(x) paste0(x, "%")) +
+  labs(title = "Porcentaje de candidaturas que ganaron, según sexo y condición",
        subtitle = "Elecciones 2008-2024",
-       x = NULL, y = NULL, fill = NULL,
-       caption = "Fuente: elaboración propia con datos del Servel.") +
+       x = NULL, y = NULL, fill = NULL, caption = fuente) +
   tema
-ggsave("output/grafico3_exito_sexo_incumbencia.png", g3,
-       width = 8, height = 5, dpi = 300, bg = "white")
+guardar(f3, "fig3_exito_sexo_condicion.png", 8, 5)
 
-# -------------------------------------------------------------
-# Gráfico 4. Distribución del % de votos según sexo (H2)
-# Solo candidaturas no incumbentes, para comparar en condiciones similares
-# -------------------------------------------------------------
-g4 <- base %>%
-  filter(anio > 2004, incumbente == 0) %>%
-  ggplot(aes(sexo, pct_votos, fill = sexo)) +
-  geom_boxplot(alpha = 0.8, outlier.alpha = 0.3, width = 0.6) +
-  scale_fill_manual(values = colores_sexo, guide = "none") +
-  scale_y_continuous(labels = function(x) paste0(x, "%")) +
-  labs(title = "Porcentaje de votos obtenido por candidaturas no incumbentes",
-       subtitle = "Elecciones 2008-2024",
-       x = NULL, y = "% de votos válidos en la comuna",
-       caption = "Fuente: elaboración propia con datos del Servel.") +
-  tema
-ggsave("output/grafico4_votos_sexo_no_incumbentes.png", g4,
-       width = 7, height = 5, dpi = 300, bg = "white")
+# =============================================================
+# Figura 4. Candidatas y alcaldesas por sector político
+# (barras superpuestas: total de candidatas y cuántas ganaron)
+# =============================================================
+f4_datos <- base %>%
+  filter(sector != "Otro") %>%
+  group_by(anio, sector) %>%
+  summarise(Candidatas = sum(mujer), Electas = sum(mujer * gano), .groups = "drop") %>%
+  mutate(sector = factor(sector, levels = names(col_sector)))
+write_csv(f4_datos, "output/tab3_candidatas_electas_sector.csv")
 
-# -------------------------------------------------------------
-# Tabla 4 y Gráfico 5. Reelección de incumbentes según sexo (H3)
-# -------------------------------------------------------------
-tabla4 <- base %>%
+f4 <- ggplot(f4_datos, aes(factor(anio))) +
+  geom_col(aes(y = Candidatas, fill = sector), alpha = 0.35, width = 0.75) +
+  geom_col(aes(y = Electas, fill = sector), width = 0.75) +
+  geom_text(aes(y = Candidatas, label = Candidatas), vjust = -0.3, size = 2.8) +
+  facet_wrap(~ sector, nrow = 1) +
+  scale_fill_manual(values = col_sector, guide = "none") +
+  scale_y_continuous(expand = expansion(mult = c(0, 0.1))) +
+  labs(title = "Candidatas y alcaldesas electas según sector político",
+       subtitle = "Barra clara: total de candidatas. Barra oscura: candidatas que ganaron",
+       x = NULL, y = "Número de mujeres", caption = fuente) +
+  tema +
+  theme(axis.text.x = element_text(angle = 90, vjust = 0.5, size = 8))
+guardar(f4, "fig4_candidatas_electas_sector.png", 9, 4.8)
+
+# =============================================================
+# Figura 5. ¿Qué pasa con quienes ganan? Repostulación y reelección
+# en la elección siguiente, según sexo
+# =============================================================
+siguiente <- base %>%
   filter(incumbente == 1) %>%
-  group_by(Año = anio, Sexo = sexo) %>%
-  summarise(`Buscaron reelección` = n(),
-            `Reelectos/as` = sum(gano),
-            `% reelección` = round(100 * mean(gano), 1),
+  transmute(anio_prev = anios[match(anio, anios) - 1], comuna, sexo, reelecto = gano)
+f5_datos <- base %>%
+  filter(gano == 1, anio < 2024) %>%
+  select(anio, comuna, sexo) %>%
+  left_join(siguiente, by = c("anio" = "anio_prev", "comuna", "sexo")) %>%
+  group_by(sexo) %>%
+  summarise(Electos = n(),
+            `Volvió a competir` = 100 * mean(!is.na(reelecto)),
+            `Fue reelecto/a` = 100 * mean(reelecto %in% 1),
             .groups = "drop")
-print(tabla4)
-write_csv(tabla4, "output/tabla4_reeleccion_sexo.csv")
+write_csv(f5_datos, "output/tab4_repostulacion_reeleccion.csv")
 
-g5 <- ggplot(tabla4, aes(Año, `% reelección`, color = Sexo)) +
-  geom_line(linewidth = 1) +
-  geom_point(aes(size = `Buscaron reelección`)) +
-  scale_color_manual(values = colores_sexo) +
-  scale_size_continuous(range = c(2, 5), guide = "none") +
-  scale_x_continuous(breaks = c(2008, 2012, 2016, 2021, 2024)) +
-  scale_y_continuous(limits = c(0, 100), labels = function(x) paste0(x, "%")) +
-  labs(title = "Porcentaje de alcaldes y alcaldesas reelectos",
-       subtitle = "Entre quienes buscaron la reelección. El tamaño del punto indica cuántos compitieron",
-       x = NULL, y = NULL, color = NULL,
-       caption = "Fuente: elaboración propia con datos del Servel.") +
+f5 <- f5_datos %>%
+  pivot_longer(c(`Volvió a competir`, `Fue reelecto/a`), names_to = "Indicador",
+               values_to = "pct") %>%
+  mutate(Indicador = factor(Indicador, levels = c("Volvió a competir", "Fue reelecto/a"))) %>%
+  ggplot(aes(Indicador, pct, fill = sexo)) +
+  geom_col(position = position_dodge(0.8), width = 0.7) +
+  geom_text(aes(label = paste0(format(round(pct, 1), decimal.mark = ","), "%")),
+            position = position_dodge(0.8), vjust = -0.4, size = 3.3) +
+  scale_fill_manual(values = col_sexo) +
+  scale_y_continuous(limits = c(0, 90), labels = function(x) paste0(x, "%")) +
+  labs(title = "¿Volvieron a competir y ganaron en la elección siguiente?",
+       subtitle = "Alcaldes y alcaldesas electos entre 2004 y 2021",
+       x = NULL, y = NULL, fill = NULL, caption = fuente) +
   tema
-ggsave("output/grafico5_reeleccion_sexo.png", g5,
-       width = 8, height = 5, dpi = 300, bg = "white")
+guardar(f5, "fig5_repostulacion_reeleccion.png", 8, 5)
 
-# -------------------------------------------------------------
-# Tabla 5. Estadísticos descriptivos de las variables del análisis
-# -------------------------------------------------------------
-tabla5 <- tibble(
-  Variable = c("Mujer (1 = sí)", "Ganó (1 = sí)", "% de votos",
-               "Incumbente (1 = sí)", "Períodos previos en el cargo",
-               "Fuera de pacto (1 = sí)", "N° de candidaturas en la comuna"),
-  N = c(sum(!is.na(base$mujer)), sum(!is.na(base$gano)), sum(!is.na(base$pct_votos)),
-        sum(!is.na(base$incumbente)), sum(!is.na(base$periodos_previos)),
-        nrow(base), sum(!is.na(base$n_candidatos))),
-  Media = c(mean(base$mujer), mean(base$gano), mean(base$pct_votos),
-            mean(base$incumbente, na.rm = TRUE), mean(base$periodos_previos, na.rm = TRUE),
-            mean(base$pacto == "Fuera de pacto"), mean(base$n_candidatos)),
-  `Desv. estándar` = c(sd(base$mujer), sd(base$gano), sd(base$pct_votos),
-                       sd(base$incumbente, na.rm = TRUE), sd(base$periodos_previos, na.rm = TRUE),
-                       sd(base$pacto == "Fuera de pacto"), sd(base$n_candidatos)),
-  Mínimo = c(0, 0, min(base$pct_votos), 0, 0, 0, min(base$n_candidatos)),
-  Máximo = c(1, 1, max(base$pct_votos), 1, max(base$periodos_previos, na.rm = TRUE),
-             1, max(base$n_candidatos))
-) %>%
-  mutate(across(c(Media, `Desv. estándar`, Mínimo, Máximo), ~ round(.x, 2)))
-print(tabla5)
-write_csv(tabla5, "output/tabla5_estadisticos_descriptivos.csv")
+# =============================================================
+# Figura 6. ¿Cuántas veces se repite el cargo? Períodos consecutivos
+# que llevaban quienes ganaron, según sexo (2008-2024)
+# =============================================================
+f6_datos <- base %>%
+  filter(gano == 1, !is.na(periodos_previos)) %>%
+  mutate(veces = factor(pmin(periodos_previos, 3), levels = 0:3,
+                        labels = c("Primer período", "1.ª reelección",
+                                   "2.ª reelección", "3.ª reelección"))) %>%
+  count(sexo, veces) %>%
+  group_by(sexo) %>%
+  mutate(pct = 100 * n / sum(n)) %>%
+  ungroup()
+write_csv(f6_datos, "output/tab5_periodos_ganadores.csv")
 
-message("Listo: tablas y gráficos guardados en la carpeta output/")
+f6 <- ggplot(f6_datos, aes(veces, pct, fill = sexo)) +
+  geom_col(position = position_dodge(0.8), width = 0.7) +
+  geom_text(aes(label = paste0(format(round(pct, 1), decimal.mark = ","), "%")),
+            position = position_dodge(0.8), vjust = -0.4, size = 3.2) +
+  scale_fill_manual(values = col_sexo) +
+  scale_y_continuous(limits = c(0, 75), labels = function(x) paste0(x, "%")) +
+  labs(title = "Período en que se encontraban quienes ganaron la alcaldía",
+       subtitle = "Elecciones 2008-2024. Porcentaje dentro de cada sexo",
+       x = NULL, y = NULL, fill = NULL, caption = fuente) +
+  tema
+guardar(f6, "fig6_periodos_ganadores.png", 8, 5)
+
+# =============================================================
+# Tabla de estadísticos descriptivos (para el anexo)
+# =============================================================
+resumen <- function(x, nombre) {
+  tibble(Variable = nombre, N = sum(!is.na(x)), Media = mean(x, na.rm = TRUE),
+         `Desv. estándar` = sd(x, na.rm = TRUE), Mínimo = min(x, na.rm = TRUE),
+         Máximo = max(x, na.rm = TRUE))
+}
+comunales <- read_csv("data/clean/datos_comunales.csv", show_col_types = FALSE)
+bc <- base %>% left_join(comunales, by = c("comuna", "anio"))
+tab_desc <- bind_rows(
+  resumen(bc$mujer, "Mujer (1 = sí)"),
+  resumen(bc$gano, "Ganó (1 = sí)"),
+  resumen(bc$pct_votos, "% de votos"),
+  resumen(bc$incumbente, "Incumbente (1 = sí)"),
+  resumen(bc$periodos_previos, "Períodos previos en el cargo"),
+  resumen(bc$n_candidatos, "N° de candidaturas en la comuna"),
+  resumen(bc$alcaldesa_previa, "Alcaldesa previa (1 = sí)"),
+  resumen(bc$poblacion / 1000, "Población (miles)"),
+  resumen(bc$escolaridad, "Escolaridad (años)"),
+  resumen(bc$pobreza, "Pobreza por ingresos (%)")
+) %>% mutate(across(where(is.double), ~ round(.x, 2)))
+write_csv(tab_desc, "output/tab_anexo_descriptivos.csv")
+
+print(tab1)
+print(f3_datos)
+print(f5_datos)
+message("Listo: gráficos y tablas descriptivas guardados en output/")
