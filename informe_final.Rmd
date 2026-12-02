@@ -1,0 +1,350 @@
+---
+title: "¿Por qué hay tan pocas alcaldesas en Chile? Demanda electoral, experiencia y reelección en las elecciones municipales de 2004 a 2024"
+author: "María Paz Rojas Orrego"
+date: "Diciembre de 2026"
+output:
+  word_document:
+    toc: false
+    reference_docx: plantilla_word.docx   # plantilla con formato Arial 12, letra negra
+    pandoc_args: ["--columns=1000"]
+---
+
+```{r setup, include=FALSE}
+# Este documento usa los resultados creados por los scripts de la carpeta
+# scripts/ (ejecutarlos antes en orden: 01, 02, 02b, 03 y 04).
+knitr::opts_chunk$set(echo = FALSE, message = FALSE, warning = FALSE,
+                      fig.width = 6.5, fig.height = 4, dpi = 300)
+library(dplyr)
+library(tidyr)
+library(readr)
+library(knitr)
+library(flextable)
+
+leer <- function(x) read_csv(file.path("output", x), show_col_types = FALSE)
+base   <- read_csv("data/clean/base_alcaldes.csv", show_col_types = FALSE)
+t1     <- leer("tab1_resumen_por_eleccion.csv")
+t_exit <- leer("tab2_exito_sexo_condicion.csv")
+t_rep  <- leer("tab4_repostulacion_reeleccion.csv")
+desc   <- leer("tab_anexo_descriptivos.csv")
+coefs  <- leer("tab_modelos_coeficientes.csv")
+ajuste <- leer("tab_modelos_ajuste.csv")
+p_h1   <- leer("tab_pred_h1.csv")
+p_h2   <- leer("tab_pred_h2.csv")
+p_h3a  <- leer("tab_pred_h3a.csv")
+p_h3b  <- leer("tab_pred_h3b.csv")
+ame    <- leer("tab_efectos_marginales.csv")
+
+# Funciones para escribir números en el texto (con coma decimal)
+num <- function(x, d = 1) format(round(x, d), decimal.mark = ",", nsmall = d, big.mark = ".")
+cf  <- function(m, v, col = "coef") coefs[[col]][coefs$modelo == m & coefs$variable == v][1]
+pr  <- function(tab, ...) {                      # valor predicho de una fila
+  f <- list(...); t <- tab
+  for (k in names(f)) t <- t[t[[k]] == f[[k]], ]
+  t$estimate[1]
+}
+
+# Formato común de las tablas: estilo académico, Arial, letra negra
+tabla <- function(df, titulo, nota = NULL, tam = 11) {
+  ft <- flextable(df) %>%
+    theme_booktabs() %>%
+    font(fontname = "Arial", part = "all") %>%
+    fontsize(size = tam, part = "all") %>%
+    color(color = "black", part = "all") %>%
+    bold(part = "header") %>%
+    set_caption(titulo) %>%
+    set_table_properties(layout = "autofit", width = 1)
+  if (!is.null(nota)) {
+    ft <- add_footer_lines(ft, nota) %>%
+      font(fontname = "Arial", part = "footer") %>%
+      fontsize(size = 9, part = "footer")
+  }
+  ft
+}
+fig <- function(archivo) include_graphics(file.path("output", archivo))
+```
+
+**Repositorio con datos y código para reproducir el análisis:** https://github.com/Paz-rojas15/alcaldesas-chile
+
+# Resumen
+
+Las mujeres siguen siendo una minoría entre quienes gobiernan las comunas de Chile: en 2024, solo el 16,5% de las alcaldías fue ganada por una mujer. Este artículo pregunta por qué hay tan pocas alcaldesas en Chile y tiene como objetivo evaluar si esto se explica solo porque compiten pocas mujeres (oferta) o también porque los votantes las apoyan menos (demanda). Para ello, analizo una base construida con datos oficiales del Servel, que contiene 7.866 candidaturas a alcalde en las seis elecciones realizadas entre 2004 y 2024, y estimo modelos de regresión lineal, logit y logit ordenado. Los resultados muestran que, en condiciones similares, las candidatas obtienen 1,7 puntos porcentuales menos de votos y tienen 6,2 puntos porcentuales menos de probabilidad de ganar que los hombres. Esta desventaja desaparece en las comunas que ya tuvieron una alcaldesa. Además, una vez en el cargo, las alcaldesas tienen 11,6 puntos porcentuales menos de probabilidad de ser reelegidas y acumulan menos períodos. Concluyo que la baja presencia de alcaldesas combina un problema de oferta con una desventaja electoral que se reduce con la experiencia, pero que se acumula en el tiempo.
+
+**Palabras clave:** representación política de las mujeres, elecciones municipales, alcaldesas, sesgo electoral, Chile.
+
+# Introducción
+
+Las mujeres son más de la mitad de la población de Chile, pero siguen siendo una minoría entre quienes gobiernan las comunas del país. Desde 2004, cuando los alcaldes comenzaron a elegirse de forma directa y separada de los concejales, la gran mayoría de las alcaldías ha quedado en manos de hombres: en la elección de 2024, solo el `r num(t1$"% alcaldesas"[t1$Año == 2024])`% de las alcaldías fue ganada por una mujer.
+
+El problema no es nuevo. En 2004, las alcaldesas fueron el 12,2% del total (42 comunas) y, en 2024, el 16,5% (57 comunas). Es decir, en veinte años la proporción de mujeres a cargo de las comunas subió solo 4,3 puntos porcentuales.
+
+A partir de esto, la pregunta que guía esta investigación es: **¿Por qué hay tan pocas alcaldesas en Chile?**
+
+En este artículo argumento que la respuesta no se reduce a que compitan pocas mujeres, aunque esa es una parte importante del problema. Sostengo que, además, las candidatas obtienen menos votos que los hombres que compiten en condiciones similares (H1); que esa desventaja es menor en las comunas que ya tuvieron una alcaldesa (H2), y que, una vez en el cargo, a las alcaldesas les cuesta más ser reelegidas, por lo que su desventaja se acumula en el tiempo (H3). Para ponerlo a prueba, analizo veinte años de elecciones de alcaldes, entre 2004 y 2024, con una base construida a partir de datos oficiales del Servel. Esta es la principal contribución del estudio: sigue a todas las candidaturas a alcalde desde que el cargo comenzó a elegirse de forma directa, lo que permite observar no solo quién compite y quién gana, sino también quién logra mantenerse en el cargo.
+
+Esta pregunta es relevante por dos razones. En términos teóricos, permite poner a prueba una discusión que sigue abierta en la ciencia política: si la baja presencia de mujeres en cargos de elección popular se debe a que se presentan menos (oferta) o a que los votantes las prefieren menos (demanda). En términos empíricos, las alcaldías chilenas son un caso especialmente interesante, porque la ley de cuotas de género aprobada en 2015 se aplica a las elecciones parlamentarias, pero no a las municipales. Por lo tanto, permiten observar cómo cambia la representación de las mujeres cuando no existe ninguna regla que la impulse.
+
+# Revisión de literatura y marco teórico
+
+## ¿Por qué importa que haya mujeres en el poder?
+
+Para entender el problema, primero hay que definir qué significa que un grupo esté "representado". Pitkin (1967) propone una distinción que sigue siendo muy usada: la representación **descriptiva**, que se refiere a que quienes ocupan cargos se parezcan a la población que representan (por ejemplo, en su sexo), y la representación **sustantiva**, que se refiere a que defiendan los intereses de ese grupo. En esta investigación me enfoco en la representación descriptiva, es decir, en cuántas mujeres llegan a ser alcaldesas.
+
+Esto no es solo una cuestión de números. Phillips (1995) sostiene que la presencia de mujeres en cargos de poder importa por sí misma, porque una democracia donde la mitad de la población casi no ocupa cargos de decisión está incompleta. Además, las mujeres que llegan al poder sirven como modelos a seguir: cuando las personas ven a mujeres en política, especialmente las más jóvenes, aumenta su interés por participar (Campbell y Wolbrecht, 2006).
+
+## Oferta y demanda: dos explicaciones para la falta de mujeres
+
+La literatura ofrece dos grandes explicaciones para entender por qué hay menos mujeres en cargos de elección popular. Norris y Lovenduski (1995) las resumen como un problema de **oferta** y de **demanda**.
+
+Por el lado de la oferta, la explicación es que hay menos mujeres dispuestas a ser candidatas. Lawless y Fox (2010) muestran que, incluso entre personas con perfiles parecidos, las mujeres se sienten menos calificadas para competir y reciben menos invitaciones a hacerlo. A esto se suman los roles de género tradicionales y las tareas de cuidado, que les dejan menos tiempo para hacer carrera política.
+
+Por el lado de la demanda, la explicación es que, aunque las mujeres quieran competir, el sistema no las favorece. Esto puede pasar porque los partidos prefieren nominar a hombres, o porque los votantes tienen estereotipos de género que perjudican a las candidatas, por ejemplo, la idea de que los hombres son más fuertes o mejores para liderar (Huddy y Terkildsen, 1993). En esta línea, Beaman et al. (2009) mostraron en India que los votantes evaluaban peor a las líderes mujeres, aunque ese prejuicio disminuía después de haber tenido una mujer en el cargo.
+
+Este hallazgo sugiere que los estereotipos no son fijos. Cuando los votantes ven a una mujer gobernar su comuna, obtienen información directa sobre cómo lidera, lo que puede debilitar la idea de que los hombres son mejores para el cargo. Si esto es así, la desventaja de las candidatas debería ser menor en los lugares que ya tuvieron una mujer en el poder, que es lo que propone la segunda hipótesis de este trabajo.
+
+Sin embargo, otros estudios ponen en duda que los votantes castiguen a las mujeres. Brooks (2013) y Dolan (2014) encuentran que, cuando las mujeres compiten, ganan en proporciones parecidas a los hombres, y que los estereotipos de género pesan menos de lo que se pensaba. Si esto es así, el principal obstáculo no estaría en las urnas, sino antes: en que pocas mujeres llegan a ser candidatas. Esta discusión sigue abierta, y es justamente la que esta investigación busca poner a prueba en el caso chileno.
+
+## La incumbencia: cuando los cargos casi nunca quedan libres
+
+Existe una tercera explicación que se ubica entre las dos anteriores. Puede que las mujeres no pierdan por ser mujeres, sino porque suelen competir contra hombres que ya ocupan el cargo y buscan la reelección. Quienes están en el cargo tienen una gran ventaja: son más conocidos, tienen recursos y ya han ganado antes. Schwindt-Bayer (2005) sostiene que esta ventaja frena la llegada de mujeres, porque los cargos casi nunca quedan disponibles. Así, aunque los votantes no discriminen, la representación de las mujeres avanza muy lento.
+
+Esta explicación es especialmente importante para Chile, donde durante años muchos alcaldes se reeligieron una y otra vez. En 2020 se aprobó un límite a la reelección de alcaldes, lo que podría haber abierto más cupos en las últimas elecciones y, con ello, más oportunidades para las mujeres. Por esta razón, la incumbencia se considera en el análisis para comparar a hombres y mujeres en igualdad de condiciones, y la reelección se analiza como un resultado en sí mismo: si a las alcaldesas les cuesta más mantenerse en el cargo, la desventaja se acumula en el tiempo.
+
+# El caso chileno
+
+En América Latina, la llegada de mujeres a la presidencia, como Michelle Bachelet en Chile, generó grandes expectativas sobre el aumento de la participación política de las mujeres (Franceschet et al., 2016; Reyes-Housholder y Thomas, 2018). Sin embargo, la mayoría de los estudios se ha concentrado en la presidencia, en el Congreso y en el efecto de las leyes de cuotas. Las alcaldías chilenas son un caso menos estudiado y especialmente útil por dos razones. Primero, desde 2004 los alcaldes se eligen de forma directa, lo que permite analizar veinte años de elecciones con las mismas reglas básicas. Segundo, como las elecciones municipales no tienen cuotas de género, muestran cómo cambia la representación de las mujeres sin reglas que la impulsen.
+
+```{r fig1, fig.cap="Figura 1. Candidaturas y alcaldías ganadas por hombres y mujeres, 2004-2024", fig.width=6.5, fig.height=3.5}
+fig("fig1_candidaturas_electos_sexo.png")
+```
+
+```{r fig2, fig.cap="Figura 2. Mujeres entre las candidaturas y entre quienes ganaron, con hitos relevantes", fig.width=6.5, fig.height=3.8}
+fig("fig2_porcentaje_mujeres_hitos.png")
+```
+
+La Figura 1 muestra que la falta de alcaldesas comienza en la oferta. En las seis elecciones, los hombres fueron la gran mayoría tanto de las candidaturas como de quienes ganaron. En veinte años de elecciones, la proporción de candidatas aumentó solo 8,1 puntos porcentuales: pasó de 207 candidatas (16,7%) en 2004 a 390 (24,8%) en 2024. El número de alcaldesas creció aún menos, de 42 a 57. Entre 2004 y 2016, las alcaldesas se mantuvieron estancadas en torno al 12% de las alcaldías, y solo en 2021 subieron a 17,1%, un nivel que se mantuvo en 2024 (16,5%).
+
+La Figura 2 muestra que el aumento de candidatas comenzó en 2016 y se aceleró en 2021. Este cambio ocurre en paralelo con varios hitos relevantes para la participación política de las mujeres en Chile: la ley de cuotas para las elecciones parlamentarias, el mayo feminista de 2018 y la Convención Constitucional paritaria. Sin embargo, estos hitos coinciden en el tiempo con el aumento, pero no prueban que lo hayan causado. Además, la figura muestra una brecha que se mantiene en todo el período: el porcentaje de mujeres entre quienes ganan está siempre por debajo del porcentaje de mujeres entre quienes compiten. Es decir, el problema no es solo que se presenten pocas mujeres.
+
+```{r fig3, fig.cap="Figura 3. Porcentaje de candidaturas que ganaron, según sexo y condición (2008-2024)", fig.width=6.5, fig.height=4}
+fig("fig3_exito_sexo_condicion.png")
+```
+
+¿Son competitivas las mujeres que se presentan? La Figura 3 sugiere que no tanto como los hombres. Considerando todo el período 2004-2024, ganó el 18,5% de las candidatas y el 28,2% de los candidatos. Parte de esta diferencia se explica porque hay muchos más hombres que buscan la reelección, y es normal que a quienes desafían a un alcalde en ejercicio les cueste más ganar. Sin embargo, la brecha se mantiene aun cuando se compara solo a las candidaturas desafiantes: entre 2008 y 2024, ganó el 18,0% de los hombres que no eran alcaldes y solo el 12,5% de las mujeres en esa misma situación. Esta diferencia es una primera señal de que las candidatas enfrentan una desventaja en las urnas, que se pone a prueba con la H1.
+
+```{r fig4, fig.cap="Figura 4. Candidatas y alcaldesas electas según sector político", fig.width=6.5, fig.height=3.5}
+fig("fig4_candidatas_electas_sector.png")
+```
+
+La Figura 4 muestra cómo se distribuyen las candidatas y las alcaldesas según sector político. La derecha y la izquierda presentan una gran parte de las candidatas y concentran la mayoría de las alcaldesas electas en todas las elecciones. Las independientes fuera de pacto crecen fuertemente en 2021 y 2024, cuando llegan a 158 candidatas, pero son pocas las que ganan: en 2024, solo 14 de ellas fueron electas. Esto ayuda a entender por qué el aumento reciente de candidatas no se tradujo en un aumento similar de alcaldesas. Por su parte, el centro, formado casi en su totalidad por la Democracia Cristiana, presenta pocas candidatas. El porcentaje de mujeres entre sus candidaturas se mantuvo cerca del 12% hasta 2012 y subió a 22% en 2016. Este aumento, sin embargo, se explica en buena parte porque ese año el centro presentó menos candidaturas en total (de 155 a 105), y no porque se sumaran partidos.
+
+```{r fig5, fig.cap="Figura 5. Alcaldes y alcaldesas electos: repostulación y reelección en la elección siguiente", fig.width=6.5, fig.height=4}
+fig("fig5_repostulacion_reeleccion.png")
+```
+
+```{r fig6, fig.cap="Figura 6. Período en que se encontraban quienes ganaron la alcaldía, según sexo (2008-2024)", fig.width=6.5, fig.height=4}
+fig("fig6_periodos_ganadores.png")
+```
+
+¿Todos los alcaldes y alcaldesas buscan la reelección? La Figura 5 muestra que no, pero que hombres y mujeres se comportan de forma muy parecida. De las personas electas entre 2004 y 2021, volvió a competir en la elección siguiente el 73,4% de los alcaldes y el 75,4% de las alcaldesas; es decir, las mujeres no abandonan el cargo más que los hombres. La diferencia aparece en las urnas: fue reelecto el 48,6% de los alcaldes y solo el 43,0% de las alcaldesas. La Figura 6 muestra la consecuencia de esto: entre quienes ganan la alcaldía, las mujeres están con más frecuencia en su primer período y con menos frecuencia en una segunda o tercera reelección. Como la incumbencia es una de las principales ventajas electorales, que las alcaldesas se reelijan menos implica que les cuesta más acumular esa ventaja, lo que motiva la tercera hipótesis de este trabajo.
+
+# Hipótesis
+
+A partir de la literatura revisada, se plantean tres hipótesis en que la variable independiente principal es el sexo de la candidatura.
+
+**H1 (demanda):** las candidatas obtienen menos votos y tienen una menor probabilidad de ganar por el hecho de ser mujeres. Es decir, aun compitiendo en condiciones similares a los hombres (mismo sector político, misma condición de incumbencia y comunas con características parecidas), las candidatas obtienen menos votos que los candidatos.
+
+**H2 (experiencia):** la desventaja electoral de las candidatas es menor en las comunas que ya tuvieron una alcaldesa. Siguiendo a Beaman et al. (2009), haber tenido una mujer en el cargo reduciría los estereotipos de los votantes.
+
+**H3 (reelección):** una vez en el cargo, las alcaldesas tienen una menor probabilidad de ser reelegidas que los alcaldes.
+
+# Datos y metodología
+
+## Datos y unidad de análisis
+
+La base de datos fue construida a partir de los resultados oficiales del Servicio Electoral (Servel) para las seis elecciones de alcaldes realizadas entre 2004 y 2024. Las características de las comunas provienen del Censo de Población y Vivienda 2024 del Instituto Nacional de Estadísticas (población y escolaridad) y de las estimaciones comunales de pobreza por ingresos de 2017 del Ministerio de Desarrollo Social y Familia. El detalle de la construcción de la base y de las decisiones de limpieza de datos está documentado en el repositorio.
+
+La unidad de análisis es la candidatura a alcalde o alcaldesa: una persona que compite en una comuna en una elección. La base contiene `r num(nrow(base), 0)` candidaturas en `r length(unique(base$comuna))` comunas. Como la incumbencia no puede determinarse para 2004, porque la elección anterior usaba otro sistema, los modelos usan las cinco elecciones de 2008 a 2024 (`r num(ajuste$n[1], 0)` candidaturas). El modelo comunal usa como unidad cada comuna en cada elección.
+
+## Variables
+
+La variable independiente principal es el **sexo de la candidatura**, codificada como 1 si es una mujer y 0 si es un hombre. Las variables dependientes cambian según la hipótesis. Para H1 se usan el **porcentaje de votos** obtenido, calculado sobre los votos válidamente emitidos en la comuna, y si la candidatura **ganó** la elección (1 = sí). Para H2 se usa también si la candidatura ganó, y la variable moderadora es si la comuna **ya tuvo una alcaldesa** en alguna elección anterior desde 2004 (1 = sí). Para H3 se usan dos variables: si quien buscaba la reelección **fue reelecto o reelecta** (1 = sí) y el **número de reelecciones consecutivas** que acumulaba quien ganó la alcaldía (0 = primer período, 1, 2 o 3 reelecciones).
+
+Los modelos incluyen variables de control que responden a explicaciones alternativas. La **incumbencia** (1 = la persona ganó la elección anterior en la misma comuna) controla la ventaja de quienes ya ocupan el cargo, que la literatura identifica como un obstáculo para las mujeres (Schwindt-Bayer, 2005). El **sector político** (izquierda, centro, derecha o independiente fuera de pacto, según el partido o pacto de la candidatura) controla diferencias entre coaliciones en apoyo electoral y en la nominación de mujeres. El **número de candidaturas** en la comuna controla la competencia: mientras más candidaturas, menor es el porcentaje de votos y la probabilidad de ganar de cada una. Por último, se incluyen tres características de la comuna, que capturan contextos en que los estereotipos de género podrían pesar de forma distinta.
+
+La población de la comuna (expresada en logaritmo en los modelos) distingue entre comunas grandes y pequeñas. En las comunas grandes y urbanas, las elecciones suelen ser más competitivas y tener más cobertura de los medios, por lo que podrían ser más abiertas a candidatas nuevas; en las comunas pequeñas, en cambio, pesan más las redes personales y la trayectoria local. Por eso, espero que la población tenga un efecto positivo sobre la elección de mujeres. La escolaridad promedio aproxima el nivel educativo del electorado. Como se espera que una población con más años de estudio tenga menos estereotipos de género, el efecto esperado sobre la elección de mujeres también es positivo. Por último, la pobreza por ingresos captura contextos en que podrían pesar más los roles de género tradicionales y las redes clientelares, que suelen favorecer a hombres con trayectoria política, por lo que su efecto esperado es negativo. El modelo comunal (modelo 6) permite evaluar si estas expectativas se cumplen.
+
+Todos los modelos incluyen además efectos fijos de año, para controlar las diferencias entre elecciones (por ejemplo, el voto voluntario desde 2012 o el voto obligatorio en 2024). La Tabla A1 del Anexo presenta los estadísticos descriptivos de todas las variables.
+
+## Estrategia de análisis
+
+Para cada hipótesis se estimó un modelo acorde al tipo de variable dependiente. Para H1 se estimó una regresión lineal múltiple por mínimos cuadrados ordinarios sobre el porcentaje de votos (modelo 1) y una regresión logística sobre la probabilidad de ganar (modelo 2). Para H2 se estimó una regresión logística sobre la probabilidad de ganar que incluye una interacción entre el sexo de la candidatura y si la comuna ya tuvo una alcaldesa (modelo 3). Si H2 es correcta, el coeficiente de la interacción debería ser positivo: la desventaja de las mujeres sería menor en las comunas con experiencia previa. Este modelo usa solo candidaturas desafiantes, porque si se incluyera a las alcaldesas en ejercicio, la condición de que la comuna ya tuvo una alcaldesa se cumpliría por definición. Para H3 se estimó una regresión logística sobre la probabilidad de ser reelecto o reelecta, entre quienes buscaban la reelección (modelo 4), y un logit ordenado sobre el número de reelecciones consecutivas de quienes ganaron (modelo 5), que es el modelo adecuado para una variable dependiente con categorías ordenadas (Long, 1997). Por último, para entender en qué comunas se elige a una alcaldesa, se estimó una regresión logística con la comuna en cada elección como unidad (modelo 6), que controla por cuántas mujeres compitieron.
+
+En todos los modelos, los errores estándar se agruparon por comuna, porque las candidaturas de una misma comuna comparten condiciones y no son observaciones independientes. Como los coeficientes de los modelos logísticos no se interpretan directamente en términos de probabilidad, los resultados se presentan también como probabilidades predichas, calculadas sobre los valores observados de toda la muestra y cambiando solo las variables de interés (King et al., 2000; Hanmer y Kalkan, 2013).
+
+# Resultados
+
+La Tabla 1, en la página siguiente, presenta los seis modelos. A continuación se interpretan los resultados de cada hipótesis con apoyo de las probabilidades predichas.
+
+```{=openxml}
+<w:p><w:pPr><w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1417" w:right="1701" w:bottom="1417" w:left="1701" w:header="708" w:footer="708" w:gutter="0"/></w:sectPr></w:pPr></w:p>
+```
+
+```{r tabla-modelos}
+etiquetas <- c(
+  "mujer" = "Mujer", "incumbente" = "Incumbente",
+  "alcaldesa_previa" = "Alcaldesa previa",
+  "mujer:alcaldesa_previa" = "Mujer × Alcaldesa previa",
+  "periodos_previos" = "Períodos previos en el cargo",
+  "n_candidatas" = "N° de candidatas",
+  "alcaldesa_en_ejercicio" = "Alcaldesa en ejercicio compite",
+  "sectorCentro" = "Centro", "sectorDerecha" = "Derecha",
+  "sectorIndependiente" = "Independiente (fuera de pacto)", "sectorOtro" = "Otro sector",
+  "n_candidatos" = "N° de candidaturas",
+  "log_poblacion" = "Población (log)", "escolaridad" = "Escolaridad (años)",
+  "pobreza" = "Pobreza (%)", "(Intercept)" = "Constante"
+)
+estrellas <- function(p) ifelse(p < 0.001, "***", ifelse(p < 0.01, "**", ifelse(p < 0.05, "*", ifelse(p < 0.1, "†", ""))))
+celdas <- coefs %>%
+  filter(variable %in% names(etiquetas)) %>%
+  mutate(celda = paste0(num(coef, 3), estrellas(p), " (", num(ee, 3), ")"),
+         variable = factor(etiquetas[variable], levels = etiquetas)) %>%
+  select(modelo, variable, celda) %>%
+  pivot_wider(names_from = modelo, values_from = celda, values_fill = "",
+              names_prefix = "m") %>%
+  arrange(variable) %>%
+  mutate(variable = as.character(variable))
+pie <- tibble(
+  variable = c("Efectos fijos de año", "N", "R² / pseudo R²", "AIC"),
+  m1 = c("Sí", num(ajuste$n[1], 0), num(ajuste$r2[1], 3), num(ajuste$aic[1], 0)),
+  m2 = c("Sí", num(ajuste$n[2], 0), num(ajuste$r2[2], 3), num(ajuste$aic[2], 0)),
+  m3 = c("Sí", num(ajuste$n[3], 0), num(ajuste$r2[3], 3), num(ajuste$aic[3], 0)),
+  m4 = c("Sí", num(ajuste$n[4], 0), num(ajuste$r2[4], 3), num(ajuste$aic[4], 0)),
+  m5 = c("Sí", num(ajuste$n[5], 0), num(ajuste$r2[5], 3), num(ajuste$aic[5], 0)),
+  m6 = c("Sí", num(ajuste$n[6], 0), num(ajuste$r2[6], 3), num(ajuste$aic[6], 0))
+)
+tab_m <- bind_rows(celdas, pie)
+names(tab_m) <- c("Variable", "(1)\n% de votos\nMCO", "(2)\nGanó\nLogit",
+                  "(3)\nGanó (desafiantes)\nLogit", "(4)\nReelecto/a\nLogit",
+                  "(5)\nN° de reelecciones\nLogit ordenado", "(6)\nComuna elige\nalcaldesa\nLogit")
+flextable(tab_m) %>%
+  add_header_row(values = c("", "H1: demanda", "H2: experiencia", "H3: reelección", "Comunal"),
+                 colwidths = c(1, 2, 1, 2, 1)) %>%
+  theme_booktabs() %>%
+  font(fontname = "Arial", part = "all") %>%
+  fontsize(size = 8, part = "all") %>%
+  color(color = "black", part = "all") %>%
+  bold(part = "header") %>%
+  padding(padding.top = 0, padding.bottom = 0, part = "all") %>%
+  align(j = 2:7, align = "center", part = "all") %>%
+  hline(i = nrow(celdas), border = officer::fp_border(width = 0.75)) %>%
+  set_caption("Tabla 1. Modelos de demanda, experiencia y reelección") %>%
+  add_footer_lines("Coeficientes con errores estándar agrupados por comuna entre paréntesis. Elecciones 2008-2024. Modelos 1 a 3: todas las candidaturas (3: solo desafiantes). Modelo 4: quienes buscaban la reelección. Modelo 5: quienes ganaron la alcaldía, sin el sector «Otro» (una sola persona electa). Modelo 6: comunas en cada elección. Pseudo R² de McFadden en los modelos logísticos. *** p<0,001; ** p<0,01; * p<0,05; † p<0,1.") %>%
+  font(fontname = "Arial", part = "footer") %>%
+  fontsize(size = 8, part = "footer") %>%
+  set_table_properties(layout = "autofit", width = 1)
+```
+
+```{=openxml}
+<w:p><w:pPr><w:sectPr><w:pgSz w:w="16838" w:h="11906" w:orient="landscape"/><w:pgMar w:top="850" w:right="1134" w:bottom="850" w:left="1134" w:header="708" w:footer="708" w:gutter="0"/></w:sectPr></w:pPr></w:p>
+```
+
+## H1: demanda electoral
+
+```{r fig7, fig.cap="Figura 7. Porcentaje de votos y probabilidad de ganar predichos, según sexo e incumbencia (modelos 1 y 2)", fig.width=6.5, fig.height=3.6}
+fig("fig7_pred_h1_demanda.png")
+```
+
+Los resultados apoyan la H1. En el modelo 1, ser mujer reduce el porcentaje de votos en 1,69 puntos porcentuales, manteniendo constantes la incumbencia, el sector político, el número de candidaturas, las características de la comuna y el año. Este efecto es estadísticamente significativo (p < 0,001). En el modelo 2, la razón de odds de ganar de las mujeres es 0,65; es decir, sus odds de ganar son un 35% menores que las de un hombre en condiciones similares. Expresado como efecto marginal promedio, ser mujer reduce la probabilidad de ganar en 6,2 puntos porcentuales (IC 95%: -8,7; -3,8).
+
+La Figura 7 muestra que esta brecha existe tanto entre desafiantes como entre quienes buscan la reelección. Entre desafiantes, la probabilidad predicha de ganar es 17,8% para los hombres y 12,4% para las mujeres; entre quienes buscan la reelección, es 60,6% y 50,0%, respectivamente. La diferencia en votos es pequeña, menos de 2 puntos, pero se traduce en una diferencia importante en la probabilidad de ganar, porque muchas elecciones municipales se definen por márgenes estrechos. Respecto de los controles, la incumbencia es la variable con mayor efecto: quienes buscan la reelección obtienen 21,1 puntos porcentuales más de votos que quienes no ocupan el cargo, lo que confirma el peso de esta ventaja en las elecciones municipales.
+
+## H2: experiencia con una alcaldesa
+
+```{r fig8, fig.cap="Figura 8. Probabilidad predicha de ganar de las candidaturas desafiantes, según sexo y si la comuna ya tuvo una alcaldesa (modelo 3)", fig.width=6.5, fig.height=4}
+fig("fig8_pred_h2_experiencia.png")
+```
+
+Los resultados también apoyan la H2. En el modelo 3, que incluye solo candidaturas desafiantes, el coeficiente de la interacción entre ser mujer y que la comuna ya haya tenido una alcaldesa es positivo (0,581) y estadísticamente significativo (p = 0,007), tal como esperaba la hipótesis. Esto significa que la desventaja de las candidatas es menor en las comunas con experiencia previa. La Figura 8 muestra la magnitud de este efecto. En las comunas que nunca tuvieron una alcaldesa, la probabilidad predicha de ganar es 17,2% para los hombres y 10,3% para las mujeres, una brecha de casi 7 puntos. En cambio, en las comunas que ya tuvieron una alcaldesa, la probabilidad es 15,8% y 15,7%: la brecha desaparece. Este resultado coincide con lo que Beaman et al. (2009) encontraron en India: haber tenido a una mujer en el cargo parece reducir el prejuicio de los votantes hacia las candidatas que vienen después.
+
+## H3: reelección
+
+```{r fig9, fig.cap="Figura 9. Probabilidades predichas de reelección (modelo 4) y del período en que se encuentra quien gana (logit ordenado, modelo 5)", fig.width=6.5, fig.height=3.5}
+fig("fig9_pred_h3_reeleccion.png")
+```
+
+La H3 también encuentra apoyo. El modelo 4 analiza solo a quienes buscaban la reelección. Entre ellos, ser mujer reduce la probabilidad de ser reelecta en 11,6 puntos porcentuales (IC 95%: -18,9; -4,3; p = 0,002), aun controlando por el sector político, las características de la comuna y el año. El panel A de la Figura 9 muestra que quien busca su primera reelección tiene un 68,2% de probabilidad de lograrlo si es hombre y un 55,8% si es mujer. En cambio, el número de períodos previos en el cargo no tiene un efecto significativo (p = 0,475): haber estado más tiempo en la alcaldía no aumenta ni reduce de forma clara la probabilidad de ser reelecto.
+
+El modelo 5 usa un logit ordenado porque su variable dependiente, el número de reelecciones consecutivas de quien ganó, tiene categorías ordenadas: primer período (0), una, dos o tres reelecciones. Este modelo no estima un efecto distinto para cada categoría, sino uno solo, que indica si una variable desplaza a las personas hacia las categorías más bajas o más altas. El coeficiente de ser mujer es negativo (-0,394) y significativo (p = 0,003): entre quienes ganan la alcaldía, las mujeres tienen menos probabilidad de estar en las categorías más altas, es decir, de llevar más reelecciones acumuladas. Como este coeficiente no se interpreta directamente, el panel B de la Figura 9 lo traduce en probabilidades predichas. La probabilidad de que quien gana esté en su primer período es 50,5% para los hombres y 59,6% para las mujeres; la de estar en una primera reelección, 33,4% y 28,9%, y la de estar en una segunda, 14,1% y 10,2%. En otras palabras, las alcaldesas se concentran en el primer período y acumulan menos reelecciones que los alcaldes.
+
+## Modelo comunal: ¿en qué comunas se elige a una alcaldesa?
+
+```{r fig10, fig.cap="Figura 10. Probabilidad predicha de que la comuna elija una alcaldesa, según escolaridad y pobreza (modelo 6)", fig.width=6.5, fig.height=3.5}
+fig("fig10_pred_comunal.png")
+```
+
+El modelo comunal permite revisar las expectativas planteadas para las características de las comunas, y solo algunas se cumplen. Contra lo esperado, la escolaridad no tiene un efecto significativo sobre la probabilidad de que la comuna elija una alcaldesa (p = 0,870): como muestra la Figura 10, la probabilidad predicha es prácticamente la misma en comunas con más y menos años de estudio. La población tampoco tiene un efecto significativo (p = 0,175). La pobreza, en cambio, tiene el efecto negativo esperado, aunque solo es marginalmente significativa (p = 0,097): la probabilidad predicha baja de cerca de 9% en las comunas menos pobres a cerca de 5% en las más pobres. Dos variables tienen efectos más claros. Haber tenido una alcaldesa antes aumenta la probabilidad de elegir otra (razón de odds = 1,69; p = 0,028), lo que es coherente con la H2. Además, la oferta pesa mucho: cada candidata adicional en la comuna multiplica por 3,96 las odds de que gane una mujer.
+
+# Discusión
+
+Los resultados de este artículo apoyan la explicación de la demanda. A diferencia de lo que encuentran Brooks (2013) y Dolan (2014) en Estados Unidos, en Chile las candidatas sí obtienen menos votos y tienen menos probabilidades de ganar que los hombres que compiten en condiciones similares. Esto es coherente con los trabajos que destacan el peso de los estereotipos de género en la evaluación de las candidatas (Huddy y Terkildsen, 1993; Beaman et al., 2009). Una posible razón para esta diferencia es el tipo de elección. Los estudios estadounidenses analizan elecciones muy marcadas por la identificación partidaria, donde el partido orienta gran parte del voto y deja poco espacio para que pese el sexo de la candidatura. Las elecciones de alcalde en Chile, en cambio, son más personalizadas, con muchas candidaturas independientes y vínculos más débiles con los partidos, lo que podría dar más espacio a los estereotipos al momento de votar.
+
+El hallazgo más alentador es que la brecha desaparece en las comunas que ya tuvieron una alcaldesa. Esto sugiere que el prejuicio de los votantes no es fijo, sino que puede reducirse con la experiencia, como plantean Beaman et al. (2009). Si esto es así, podría existir un círculo virtuoso: cada alcaldesa electa hoy podría reducir la desventaja de las candidatas que compitan mañana en esa comuna. El modelo comunal apunta en la misma dirección, ya que haber tenido una alcaldesa aumenta la probabilidad de volver a elegir una. Al mismo tiempo, este resultado ayuda a entender por qué el avance ha sido tan lento: como la mayoría de las candidaturas compite en comunas que nunca han tenido una alcaldesa, la mayoría de las candidatas lo hace justamente en los contextos donde la desventaja es mayor.
+
+El tercer resultado muestra que la desventaja no termina cuando una mujer gana. Las alcaldesas tienen menos probabilidad de ser reelegidas y, por eso, acumulan menos períodos en el cargo. Esto es relevante porque, como plantea Schwindt-Bayer (2005), la incumbencia es una de las principales ventajas electorales y uno de los mayores obstáculos para la llegada de mujeres. Si las alcaldesas se mantienen menos tiempo, aprovechan menos esa ventaja, y sus comunas vuelven con más frecuencia a manos de hombres que pueden permanecer varios períodos. La desventaja, entonces, se acumula en el tiempo: a las mujeres no solo les cuesta más llegar, sino también quedarse. En este sentido, el límite a la reelección aprobado en 2020 podría favorecer a las mujeres, porque abre cupos que antes ocupaban alcaldes con muchos períodos, aunque evaluar ese efecto requerirá más elecciones bajo la nueva regla.
+
+Estos resultados deben leerse con una advertencia importante. Como recuerdan Norris y Lovenduski (1995), la demanda no depende solo de los votantes, sino también de los partidos, que deciden a quién nominar y dónde. Es posible que la menor votación de las candidatas no se deba únicamente a los votantes, sino también a que los partidos las nominen con más frecuencia en comunas difíciles de ganar o les entreguen menos apoyo en la campaña. Los controles por sector político e incumbencia reducen este problema, pero no lo eliminan. Por eso, la desventaja encontrada debe entenderse como el resultado combinado de lo que hacen los votantes y los partidos, y no como una medida pura del prejuicio del electorado.
+
+# Conclusiones
+
+La baja presencia de alcaldesas en Chile se explica por varios factores combinados. Se presentan pocas mujeres, las que compiten tienen menos probabilidad de ganar que los hombres en condiciones similares y, una vez en el cargo, les cuesta más ser reelegidas. La oferta parece ser el factor más determinante, ya que cada candidata adicional en una comuna aumenta fuertemente las probabilidades de que gane una mujer. Al mismo tiempo, que la brecha desaparezca en las comunas que ya tuvieron una alcaldesa sugiere que el prejuicio de los votantes puede reducirse con la experiencia. Por eso, aumentar el número de candidatas podría tener efectos que se refuerzan en el tiempo.
+
+Este estudio tiene algunas limitaciones. La principal es que su diseño es observacional, por lo que no se puede descartar que las mujeres compitan en comunas o en condiciones más difíciles por razones que los controles no capturan, como la forma en que los partidos nominan a sus candidaturas o los recursos de campaña con que cuenta cada una. Además, las características de las comunas se miden en un solo momento: la pobreza en 2017, y la población y la escolaridad en el Censo 2024, por lo que no reflejan cómo cambian las comunas a lo largo del período. Por último, como la incumbencia no se puede determinar para 2004, los modelos no incluyen esa elección.
+
+Estas limitaciones abren líneas para investigaciones futuras. Una primera línea es estudiar cómo nominan los partidos a sus candidatas, para distinguir mejor entre la desventaja que viene de los votantes y la que viene de las organizaciones. Una segunda es incluir el gasto electoral, que permitiría saber si las mujeres compiten con menos recursos que los hombres. Por último, sería interesante analizar si las alcaldesas tienen un efecto sobre la participación política de otras mujeres en su comuna, por ejemplo, en el número de candidatas a concejal, lo que permitiría poner a prueba de forma más directa la idea de un círculo virtuoso.
+
+# Referencias
+
+Beaman, L., Chattopadhyay, R., Duflo, E., Pande, R., y Topalova, P. (2009). Powerful women: Does exposure reduce bias? *The Quarterly Journal of Economics, 124*(4), 1497–1540.
+
+Brooks, D. J. (2013). *He runs, she runs: Why gender stereotypes do not harm women candidates*. Princeton University Press.
+
+Campbell, D. E., y Wolbrecht, C. (2006). See Jane run: Women politicians as role models for adolescents. *The Journal of Politics, 68*(2), 233–247.
+
+Dolan, K. (2014). *When does gender matter? Women candidates and gender stereotypes in American elections*. Oxford University Press.
+
+Franceschet, S., Piscopo, J. M., y Thomas, G. (2016). Supermadres, maternal legacies and women's political participation in contemporary Latin America. *Journal of Latin American Studies, 48*(1), 1–32.
+
+Hanmer, M. J., y Kalkan, K. O. (2013). Behind the curve: Clarifying the best approach to calculating predicted probabilities and marginal effects from limited dependent variable models. *American Journal of Political Science, 57*(1), 263–277.
+
+Huddy, L., y Terkildsen, N. (1993). Gender stereotypes and the perception of male and female candidates. *American Journal of Political Science, 37*(1), 119–147.
+
+Instituto Nacional de Estadísticas (2025). *Censo de Población y Vivienda 2024: resultados comunales*. INE.
+
+King, G., Tomz, M., y Wittenberg, J. (2000). Making the most of statistical analyses: Improving interpretation and presentation. *American Journal of Political Science, 44*(2), 347–361.
+
+Lawless, J. L., y Fox, R. L. (2010). *It still takes a candidate: Why women don't run for office* (Ed. rev.). Cambridge University Press.
+
+Long, J. S. (1997). *Regression models for categorical and limited dependent variables*. Sage.
+
+Ministerio de Desarrollo Social y Familia (2018). *Estimaciones comunales de pobreza por ingresos 2017 (metodología SAE)*.
+
+Norris, P., y Lovenduski, J. (1995). *Political recruitment: Gender, race and class in the British Parliament*. Cambridge University Press.
+
+Phillips, A. (1995). *The politics of presence*. Oxford University Press.
+
+Pitkin, H. F. (1967). *The concept of representation*. University of California Press.
+
+Reyes-Housholder, C., y Thomas, G. (2018). Latin America's presidentas: Challenging old patterns, forging new pathways. En L. A. Schwindt-Bayer (Ed.), *Gender and representation in Latin America* (pp. 19–38). Oxford University Press.
+
+Schwindt-Bayer, L. A. (2005). The incumbency disadvantage and women's election to legislative office. *Electoral Studies, 24*(2), 227–244.
+
+Servicio Electoral de Chile (2022–2025). *Resultados electorales históricos: elecciones de alcaldes 2004–2024*. Servel.
+
+# Anexo
+
+```{r anexo}
+tabla(desc %>% mutate(N = num(N, 0), across(c(Media, `Desv. estándar`, Mínimo, Máximo), ~ num(.x, 2))),
+      "Tabla A1. Estadísticos descriptivos",
+      nota = "Candidaturas a alcalde 2004-2024. La incumbencia, los períodos previos y la alcaldesa previa no se pueden medir para 2004. Las variables comunales se repiten para todas las candidaturas de una misma comuna.",
+      tam = 10)
+```
